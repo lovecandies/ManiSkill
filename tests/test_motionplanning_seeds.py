@@ -12,7 +12,7 @@ import pytest
 def run_motionplanning(monkeypatch, tmp_path):
     """Run the real dispatch and retry loops with a deterministic solver and recorder."""
 
-    def run(robot, workers, trajectories, failed_seeds):
+    def run(robot, workers, trajectories, failed_seeds, only_count_success=True):
         attempts = []
 
         class Recorder:
@@ -90,8 +90,8 @@ def run_motionplanning(monkeypatch, tmp_path):
                 str(trajectories),
                 "--num-procs",
                 str(workers),
-                "--only-count-success",
-            ],
+            ]
+            + ["--only-count-success"] * only_count_success,
         )
         runner.main(runner.parse_args())
         (recording,) = tmp_path.glob("*/motionplanning/*.json")
@@ -114,7 +114,9 @@ def test_parallel_motionplanning_records_unique_seeds_after_retry(
     assert len(set(recorded)) == len(recorded), recorded
 
 
-@pytest.mark.parametrize("robot, start_seed", [("panda", 0), ("so100", 9), ("xarm6", 0)])
+@pytest.mark.parametrize(
+    "robot, start_seed", [("panda", 0), ("so100", 9), ("xarm6", 0)]
+)
 def test_single_worker_motionplanning_retries_with_consecutive_seeds(
     run_motionplanning, robot, start_seed
 ):
@@ -136,3 +138,15 @@ def test_parallel_motionplanning_retries_keep_worker_seed_streams_disjoint(
 
     assert attempts == [0, 2, 4, 1, 3]
     assert recorded == [2, 4, 1, 3]
+
+
+@pytest.mark.parametrize("robot", ["panda", "so100", "xarm6"])
+def test_parallel_motionplanning_keeps_failed_seeds_without_only_count_success(
+    run_motionplanning, robot
+):
+    attempts, recorded = run_motionplanning(
+        robot, workers=2, trajectories=4, failed_seeds={2}, only_count_success=False
+    )
+
+    assert attempts == [0, 2, 1, 3]
+    assert recorded == attempts
